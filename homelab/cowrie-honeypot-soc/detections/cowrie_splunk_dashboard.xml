@@ -1,0 +1,80 @@
+<dashboard theme="dark" version="1.1">
+  <label>Cowrie SSH Honeypot — SOC Threat Intelligence &amp; Detection Suite</label>
+  <description>Live Telemetry: 10,301 Events | Sensor: prod-db-backup-01 (Azure Malaysia West) | Detections: 5 Sigma + 6 SPL Queries</description>
+  <row>
+    <panel>
+      <title>1. Hourly Honeypot Attack Volume by Event Type (strptime + timechart span=1h)</title>
+      <chart>
+        <search>
+          <query>index=honeypot | eval _time=strptime(timestamp, "%Y-%m-%dT%H:%M:%S.%6NZ") | timechart span=1h count by eventid</query>
+          <earliest>0</earliest>
+          <latest></latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="height">250</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>2. Top Targeted Honey-Credentials (eval username:password)</title>
+      <chart>
+        <search>
+          <query>index=honeypot (eventid="cowrie.login.failed" OR eventid="cowrie.login.success") | eval credential=username.":".password | stats count as attempts by credential | sort - attempts | head 10</query>
+          <earliest>0</earliest>
+          <latest></latest>
+        </search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.legend.placement">none</option>
+        <option name="height">250</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>3. Multi-Stage Attacker Kill-Chain &amp; GeoIP Correlation Matrix (SPL-06: stats + dc + eval + iplocation)</title>
+      <table>
+        <search>
+          <query>index=honeypot
+| stats count as total_events,
+        dc(session) as unique_sessions,
+        count(eval(eventid="cowrie.login.failed")) as failed_logins,
+        count(eval(eventid="cowrie.login.success")) as successful_logins,
+        count(eval(eventid="cowrie.command.input")) as commands_run,
+        count(eval(eventid="cowrie.session.file_upload")) as files_dropped,
+        count(eval(eventid="cowrie.direct-tcpip.request")) as proxy_tunnels,
+        values(eval(if(eventid="cowrie.session.file_upload", shasum, null()))) as payload_sha256
+        by src_ip
+| iplocation src_ip
+| table src_ip, Country, total_events, unique_sessions, failed_logins, successful_logins, commands_run, files_dropped, proxy_tunnels, payload_sha256
+| sort - files_dropped, - commands_run, - total_events
+| head 10</query>
+          <earliest>0</earliest>
+          <latest></latest>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>4. CRITICAL Detection Alert Feed — .16 Rootkit SFTP Drop &amp; Sudo Chmod Execution (SPL-03: T1105 / T1564.001 / T1548.003)</title>
+      <table>
+        <search>
+          <query>index=honeypot
+| search (eventid="cowrie.session.file_upload" AND (filename=".*" OR outfile="*/dev/shm/*"))
+      OR (eventid="cowrie.command.input" AND input="*sudo -S*" AND input="*chmod +x*")
+| eval _time=strptime(timestamp, "%Y-%m-%dT%H:%M:%S.%6NZ")
+| iplocation src_ip
+| table _time, src_ip, Country, session, eventid, filename, input
+| sort _time</query>
+          <earliest>0</earliest>
+          <latest></latest>
+        </search>
+        <option name="count">8</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</dashboard>
